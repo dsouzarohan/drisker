@@ -4,7 +4,7 @@
 
 Drisker is one Rust binary crate with three focused modules:
 
-- `src/main.rs`: clap arguments, working-directory capture, dispatch, and process
+- `src/main.rs`: clap arguments, request construction, dispatch, and process
   exit handling. Missing top-level arguments show help. `disk scan` requires one
   root and optionally `--json`; an empty root reaches domain validation.
 - `src/disk.rs`: request/result types, metadata classification, checked counters,
@@ -26,16 +26,18 @@ maintenance remain roadmap features.
 ## Scanner mechanics
 
 ```text
-arguments → request with captured working directory
+arguments → request with resolved root
           → root validation → iterative depth-first traversal
           → Result<ScanSummary, ScanError> → text or JSON → exit status
 ```
 
-`ScanRequest` owns the supplied root and captured working directory. Filesystem
-operations use a joined path; diagnostics retain the supplied root. Trailing
-separators are removed for root classification, without canonicalizing through
-links or changing the reported path. Ancestor links and concurrent replacement
-remain outside any containment guarantee.
+`ScanRequest` owns the supplied root and resolved filesystem path. Its constructor
+captures the working directory only for nonempty relative roots; absolute roots
+remain usable even when the current directory is unavailable. Lookup failures
+identify `.` with operation `resolve_working_directory`. Classification normalizes
+lexical components, including trailing separators and `.`; `link/.` is rejected
+just like `link`. Diagnostics retain the supplied spelling. Ancestor links and
+concurrent replacement remain outside any containment guarantee.
 
 `symlink_metadata` observes each entry for classification without following the
 final link. A small `cfg(windows)` block checks the reparse attribute before file
@@ -49,11 +51,15 @@ not prevent filesystem races.
 
 The walk owns a `Vec<Frame<I>>`. Each frame holds a directory iterator, its paths,
 and its depth. A discovered directory pushes a frame; an exhausted iterator pops
-one and releases its handle. There are at most 257 open directory iterators
-(root plus depths 1–256), independent of directory width. Retained path lengths
-still affect memory usage. There is no recursion on Rust's call stack, sorted
+one and releases its handle. An iterator error is recorded once and also pops
+that frame, preserving observations and allowing its parent to continue. The
+failed directory's remaining entries are unknown. There are at most 257 open
+directory iterators (root plus depths 1–256), independent of directory width.
+Retained path lengths still affect memory usage. There is no recursion on Rust's call stack, sorted
 entry buffer, or queue of all pending paths. Ordinary mounts are crossed; any
 cycles not excluded by link policy eventually hit the explicit depth limit.
+Full joined paths remain subject to OS/provider path-length limits, which can
+produce partial `io_error` results before the descent limit is reached.
 
 `scan_with` accepts two private function parameters for metadata and enumeration.
 Production uses filesystem calls; tests inject controlled results into the same
@@ -75,7 +81,9 @@ Both output modes borrow the same domain result. Text shows exact bytes, counts,
 completion, and limitations on stdout, with retained diagnostics on stderr.
 JSON contains one versioned envelope with policy, nullable totals, recoverable
 errors, and a nullable fatal error. Paths carry a display string and `lossy`
-flag. Control characters are escaped in text and JSON; OS error messages are
+flag. Text uses `char::escape_debug`-style escaping, including backslashes,
+controls, bidi formatting, and Unicode line/paragraph separators. JSON preserves
+original strings using normal JSON escaping. OS error messages are
 bounded by Unicode scalar count. JSON stdout has no separate progress or prompts.
 
 The renderer uses fallible writers and flushes both streams. A write/flush error

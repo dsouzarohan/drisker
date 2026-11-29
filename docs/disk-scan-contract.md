@@ -13,11 +13,23 @@ ordinary local directories, volume roots, and reachable network directories,
 subject to OS permissions. Do not request elevation or credentials. Shell quoting
 and expansion happen before Drisker receives the path.
 
+Absolute roots do not require a working-directory lookup. If the lookup for a
+relative root fails, return a fatal `resolve_working_directory` diagnostic with
+path `.` and a message identifying the working directory. Retain the supplied
+root in the envelope; do not attribute this failure to that root. An empty root
+is rejected as `invalid_root` without a working-directory lookup.
+
 Preserve the supplied path for reporting; do not canonicalize it into a different
 reported root. Reject an empty path, a missing root, a regular-file root, and a
 root whose final component is a symbolic link or Windows reparse point. The root
 must have readable classification metadata and its initial directory enumeration
 must open successfully. Failure at this stage is fatal, with no totals.
+
+Root classification uses lexical path components: redundant separators and
+non-leading `.` components are removed, while `..` is preserved. Consequently
+`link/`, `link/.`, and `link/./` are rejected just like `link` when that final
+normalized component is a link/reparse point. This normalization does not
+canonicalize the path or change its reported spelling.
 
 Ancestors of the supplied root may resolve through links or mounts. This is a
 filesystem inspection tool, not a sandbox enforcing physical containment. Do not
@@ -76,9 +88,11 @@ bound on the filesystem's current contents.
 
 After the root enumeration opens, metadata and enumeration failures are
 recoverable: retain observations, record errors, and continue with reachable
-siblings. On an iterator error, retain earlier entries and continue if the
-iterator permits; never restart the directory to retry. A directory whose open
-fails still counts as a directory, but its unknown descendants contribute nothing.
+siblings. On an iterator error, record it once, retain earlier entries, and stop
+enumerating that directory. Resume its parent, if any; neither poll the failed
+iterator again nor restart the directory. Remaining entries in the failed
+directory are unknown. A directory whose open fails still counts as a directory,
+but its unknown descendants contribute nothing.
 
 The root has depth 0. Enumerate directories through depth 256 inclusive. A
 discovered ordinary directory at depth 257 is counted, but is not opened; record
@@ -86,6 +100,12 @@ one `depth_limit` error for it. Non-directory entries discovered at depth 257
 are classified and counted normally. This bounds descent even if mount aliases
 or concurrent changes create cycles. Do not silently truncate at any other
 depth, handle, or queue limit; recoverable resource failures are errors.
+
+The depth limit bounds descent; it does not guarantee every path through depth
+256 is accessible. Metadata and enumeration use full joined paths, so an
+OS/filesystem/provider path-length limit may fail earlier (including on macOS).
+Report such failures as `io_error` with the original OS code and message and
+return partial observations. Parent-handle-relative traversal is deferred.
 
 Retain at most 100 error records, selecting the first encountered. Continue the
 scan after reaching this diagnostic cap. `error_count` counts all errors, not
@@ -145,13 +165,18 @@ Path objects contain `display` (a string) and `lossy` (a boolean). Use the
 platform path's lossy Unicode conversion; set `lossy` when replacement was
 needed. Diagnostic paths use the supplied root joined with encountered names.
 Do not silently present these strings as round-trippable native paths. Text
-paths/messages escape control characters, including newlines and terminal
-escapes; JSON uses normal JSON escaping. JSON counters are exact integers;
-consumers using floating-point numbers must handle values above 2^53 carefully.
+paths/messages use Rust `char::escape_debug`-style escaping, including literal
+backslashes, quotes, control characters, bidi formatting, and Unicode line and
+paragraph separators. A literal backslash plus `n` displays as `\\n`, while a
+newline displays as `\n`. Printable Unicode such as `λ` remains readable. JSON
+uses normal JSON escaping and preserves original strings. JSON counters are
+exact integers; consumers using floating-point numbers must handle values above
+2^53 carefully.
 
-Error records contain `path` (path object), `operation` (`validate_root`,
-`read_metadata`, `read_directory`, or `aggregate`), `code`, `os_code` (integer or
-null), `message` (string), and `message_truncated` (boolean). Stable codes are
+Error records contain `path` (path object), `operation`
+(`resolve_working_directory`, `validate_root`, `read_metadata`, `read_directory`,
+or `aggregate`), `code`, `os_code` (integer or null), `message` (string), and
+`message_truncated` (boolean). Stable codes are
 `invalid_root`, `root_link`, `not_found`, `permission_denied`, `io_error`,
 `depth_limit`, and `counter_overflow`. Use `invalid_root` for an empty or
 non-directory root, `root_link` for a rejected root link/reparse point,

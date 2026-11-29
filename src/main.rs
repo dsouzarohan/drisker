@@ -46,17 +46,7 @@ fn run(cli: Cli, stdout: &mut impl Write, stderr: &mut impl Write) -> io::Result
         stdout.flush()?;
         return Ok(0);
     };
-    let result = match std::env::current_dir() {
-        Ok(working_directory) => disk::scan(&disk::ScanRequest {
-            root: path.clone(),
-            working_directory,
-        }),
-        Err(error) => Err(disk::ScanError::io(
-            &path,
-            disk::Operation::ValidateRoot,
-            error,
-        )),
-    };
+    let result = disk::ScanRequest::new(path.clone()).and_then(|request| disk::scan(&request));
     output::render(&path, &result, json, stdout, stderr)?;
     Ok(output::exit_status(&result))
 }

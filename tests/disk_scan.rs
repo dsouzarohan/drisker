@@ -117,3 +117,58 @@ fn binary_reports_depth_limit_as_partial_with_exit_three() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("Status: partial"));
     assert!(String::from_utf8_lossy(&output.stderr).contains("depth_limit"));
 }
+
+#[cfg(unix)]
+#[test]
+fn deleted_working_directory_only_prevents_relative_roots() {
+    let fixture = tempdir().unwrap();
+    let root = fixture.path().join("root");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("file"), b"1234").unwrap();
+    for absolute in [true, false] {
+        let gone = fixture.path().join("gone");
+        std::fs::create_dir(&gone).unwrap();
+        let requested = if absolute {
+            root.as_path()
+        } else {
+            Path::new("../root")
+        };
+        let output = Command::new("/bin/sh")
+            .current_dir(&gone)
+            .args([
+                "-c",
+                "rmdir ../gone && exec \"$1\" disk scan \"$2\" --json",
+                "drisker-cwd-fixture",
+            ])
+            .arg(env!("CARGO_BIN_EXE_drisker"))
+            .arg(requested)
+            .output()
+            .unwrap();
+        assert!(
+            output.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        if absolute {
+            assert_eq!(output.status.code(), Some(0));
+            assert_eq!(value["status"], "complete");
+            assert_eq!(value["totals"]["logical_bytes"], 4);
+        } else {
+            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(value["root"]["display"], "../root");
+            assert_eq!(value["fatal_error"]["path"]["display"], ".");
+            assert_eq!(
+                value["fatal_error"]["operation"],
+                "resolve_working_directory"
+            );
+            assert!(
+                value["fatal_error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("working directory")
+            );
+            assert!(value["totals"].is_null());
+        }
+    }
+}

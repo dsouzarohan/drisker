@@ -8,8 +8,26 @@ pub const MAX_ERROR_RECORDS: usize = 100;
 pub const MAX_ERROR_MESSAGE_CHARS: usize = 1024;
 
 pub struct ScanRequest {
-    pub root: PathBuf,
-    pub working_directory: PathBuf,
+    root: PathBuf,
+    resolved_root: PathBuf,
+}
+
+impl ScanRequest {
+    pub fn new(root: PathBuf) -> Result<Self, ScanError> {
+        let resolved_root = if root.is_absolute() || root.as_os_str().is_empty() {
+            root.clone()
+        } else {
+            std::env::current_dir()
+                .map_err(|error| {
+                    ScanError::io(Path::new("."), Operation::ResolveWorkingDirectory, error)
+                })?
+                .join(&root)
+        };
+        Ok(Self {
+            root,
+            resolved_root,
+        })
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -23,6 +41,7 @@ pub struct Totals {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
+    ResolveWorkingDirectory,
     ValidateRoot,
     ReadMetadata,
     ReadDirectory,
@@ -32,6 +51,7 @@ pub enum Operation {
 impl Operation {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::ResolveWorkingDirectory => "resolve_working_directory",
             Self::ValidateRoot => "validate_root",
             Self::ReadMetadata => "read_metadata",
             Self::ReadDirectory => "read_directory",
@@ -95,7 +115,12 @@ impl ScanError {
             io::ErrorKind::PermissionDenied => ErrorCode::PermissionDenied,
             _ => ErrorCode::IoError,
         };
-        let mut record = Self::new(path, operation, code, &error.to_string());
+        let message = if operation == Operation::ResolveWorkingDirectory {
+            format!("could not resolve working directory: {error}")
+        } else {
+            error.to_string()
+        };
+        let mut record = Self::new(path, operation, code, &message);
         record.os_code = error.raw_os_error();
         record
     }
@@ -199,9 +224,8 @@ where
             "root must be a directory",
         ));
     }
-    // Remove trailing separators before classifying the final component.
-    let normalized: PathBuf = root.components().collect();
-    let physical = request.working_directory.join(normalized);
+    // Normalize separators and current-directory components before classification.
+    let physical: PathBuf = request.resolved_root.components().collect();
     let kind = metadata(&physical).map_err(|e| ScanError::io(root, Operation::ValidateRoot, e))?;
     match kind {
         EntryKind::Directory => {}
@@ -239,6 +263,7 @@ where
             Ok(name) => name,
             Err(e) => {
                 summary.record(ScanError::io(&frame.reported, Operation::ReadDirectory, e))?;
+                stack.pop();
                 continue;
             }
         };
@@ -266,7 +291,7 @@ where
                         &reported,
                         Operation::ReadDirectory,
                         ErrorCode::DepthLimit,
-                        "directory depth exceeds 256",
+                        &format!("directory depth exceeds {MAX_DIRECTORY_DEPTH}"),
                     ))?;
                     continue;
                 }

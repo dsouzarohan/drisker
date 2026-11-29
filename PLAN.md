@@ -30,11 +30,29 @@ Driver discovery and maintenance remain unimplemented.
   volumes, and concurrent replacement are not comprehensively verified. Results
   are live observations, not snapshots or physical-containment guarantees.
 
+## Scanner review follow-up
+
+- Findings 2, 3, and 6 addressed: only relative roots need cwd resolution;
+  cwd failures identify `.` with operation `resolve_working_directory`; text
+  uses debug-style escaping; the depth message uses its policy constant.
+- Finding 1 hardened: an iterator error ends that directory and resumes its
+  parent. The stated Windows endless-error scenario is not confirmed on Rust
+  1.99.1: installed std source clears the ReadDir handle after FindNextFileW
+  fails. A synthetic persistent-error fixture verifies our explicit policy.
+- Findings 4 and 5 clarified: `link/.` remains rejected after lexical
+  normalization, with Unix/Windows regression coverage. Full-path OS/provider
+  limits can fail before depth 256 and produce partial `io_error` results.
+- Local Rust 1.99.1 checks pass: formatting, Clippy, 27 unit tests, 10 binary
+  integration tests, and build. Includes a real deleted-cwd process fixture.
+  Hosted verification of the review follow-up is pending.
+- The temporary local review file remains untracked and unchanged.
+
 ## Next increment: select the first filesystem-accounting extension
 
 **Status:** Scope not selected; no next feature implementation started.
 
-1. [ ] Review the scanner diff in PR #3 and resolve any findings before merge.
+1. [ ] Verify the review follow-up in native CI, then finish the PR #3 diff
+   review before merge.
 2. [ ] Select one concrete requirement from roadmap milestone 3, such as
    allocated-size reporting or identity-based hard-link accounting. Define its
    behavior and native Windows fixture requirements before adding APIs.

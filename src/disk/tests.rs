@@ -2,10 +2,7 @@ use super::*;
 use tempfile::tempdir;
 
 fn request(root: &Path) -> ScanRequest {
-    ScanRequest {
-        root: root.to_owned(),
-        working_directory: std::env::current_dir().unwrap(),
-    }
+    ScanRequest::new(root.to_owned()).unwrap()
 }
 
 fn names(values: &[&str]) -> std::vec::IntoIter<io::Result<OsString>> {
@@ -39,13 +36,13 @@ fn empty_and_nested_unicode_directories_and_hard_links() {
 }
 
 #[test]
-fn relative_root_uses_captured_working_directory() {
+fn relative_root_uses_resolved_path() {
     let fixture = tempdir().unwrap();
     fs::create_dir(fixture.path().join("root")).unwrap();
     fs::write(fixture.path().join("root/file"), b"abc").unwrap();
     let summary = scan(&ScanRequest {
         root: "root".into(),
-        working_directory: fixture.path().to_owned(),
+        resolved_root: fixture.path().join("root"),
     })
     .unwrap();
     assert_eq!(summary.totals.logical_bytes, 3);
@@ -97,9 +94,7 @@ fn recoverable_failures_keep_siblings_and_classified_directories() {
             if path.file_name().unwrap() == "blocked" {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
-            let mut entries = vec![Err(io::ErrorKind::Other.into())];
-            entries.extend(names(&["blocked", "missing", "good", "socket"]));
-            Ok(entries.into_iter())
+            Ok(names(&["blocked", "missing", "good", "socket"]))
         },
     )
     .unwrap();
@@ -113,13 +108,13 @@ fn recoverable_failures_keep_siblings_and_classified_directories() {
             ..Totals::default()
         }
     );
-    assert_eq!(summary.error_count, 3);
-    assert_eq!(summary.errors[0].path, root);
+    assert_eq!(summary.error_count, 2);
+    assert_eq!(summary.errors[0].path, root.join("blocked"));
     assert_eq!(summary.errors[0].operation, Operation::ReadDirectory);
-    assert_eq!(summary.errors[1].code, ErrorCode::PermissionDenied);
-    assert_eq!(summary.errors[2].path, root.join("missing"));
-    assert_eq!(summary.errors[2].operation, Operation::ReadMetadata);
-    assert_eq!(summary.errors[2].code, ErrorCode::NotFound);
+    assert_eq!(summary.errors[0].code, ErrorCode::PermissionDenied);
+    assert_eq!(summary.errors[1].path, root.join("missing"));
+    assert_eq!(summary.errors[1].operation, Operation::ReadMetadata);
+    assert_eq!(summary.errors[1].code, ErrorCode::NotFound);
 }
 
 #[test]
@@ -127,15 +122,17 @@ fn diagnostic_cap_does_not_stop_scanning() {
     let summary = scan_with(
         &request(Path::new("root")),
         |path| {
-            if path.file_name().unwrap() == "good" {
+            if path.file_name().unwrap() == "root" {
+                Ok(EntryKind::Directory)
+            } else if path.file_name().unwrap() == "good" {
                 Ok(EntryKind::File(9))
             } else {
-                Ok(EntryKind::Directory)
+                Err(io::ErrorKind::PermissionDenied.into())
             }
         },
         |_| {
             let mut entries = (0..103)
-                .map(|_| Err(io::ErrorKind::PermissionDenied.into()))
+                .map(|index| Ok(OsString::from(format!("missing-{index}"))))
                 .collect::<Vec<_>>();
             entries.push(Ok("good".into()));
             Ok(entries.into_iter())
@@ -171,6 +168,10 @@ fn depth_limit_counts_directory_but_does_not_open_it() {
     assert_eq!(summary.totals.files, 257);
     assert_eq!(summary.error_count, 1);
     assert_eq!(summary.errors[0].code, ErrorCode::DepthLimit);
+    assert_eq!(
+        summary.errors[0].message,
+        format!("directory depth exceeds {MAX_DIRECTORY_DEPTH}")
+    );
 }
 
 #[test]
@@ -263,7 +264,11 @@ fn links_are_skipped_and_link_roots_rejected_even_with_trailing_separator() {
     assert_eq!(summary.totals.directories, 1);
     assert_eq!(summary.totals.skipped_links, 4);
     assert_eq!(summary.error_count, 0);
-    for path in [root.join("directory-link"), root.join("directory-link/")] {
+    for path in [
+        root.join("directory-link"),
+        root.join("directory-link/"),
+        root.join("directory-link/."),
+    ] {
         assert_eq!(scan(&request(&path)).unwrap_err().code, ErrorCode::RootLink);
     }
 }
@@ -315,4 +320,76 @@ fn windows_junction_is_a_skipped_reparse_point_and_invalid_root() {
         scan(&request(&junction.join(""))).unwrap_err().code,
         ErrorCode::RootLink
     );
+    assert_eq!(
+        scan(&request(&junction.join("."))).unwrap_err().code,
+        ErrorCode::RootLink
+    );
+}
+
+#[test]
+fn persistent_iterator_error_stops_that_directory_and_resumes_parent() {
+    let attempts = std::cell::Cell::new(0);
+    let summary = scan_with(
+        &request(Path::new("root")),
+        |path| match path.file_name().unwrap().to_str().unwrap() {
+            "before" => Ok(EntryKind::File(4)),
+            "sibling" => Ok(EntryKind::File(6)),
+            _ => Ok(EntryKind::Directory),
+        },
+        |path| {
+            let failing = path.file_name().unwrap() == "failing";
+            let mut entries = if failing {
+                names(&["before"])
+            } else {
+                names(&["failing", "sibling"])
+            };
+            let attempts = &attempts;
+            Ok(std::iter::from_fn(move || {
+                if let Some(entry) = entries.next() {
+                    Some(entry)
+                } else if failing {
+                    attempts.set(attempts.get() + 1);
+                    assert_eq!(attempts.get(), 1, "failed iterator was polled again");
+                    Some(Err(io::ErrorKind::ConnectionAborted.into()))
+                } else {
+                    None
+                }
+            }))
+        },
+    )
+    .unwrap();
+    assert_eq!(attempts.get(), 1);
+    assert_eq!(summary.error_count, 1);
+    assert_eq!(summary.errors[0].path, Path::new("root/failing"));
+    assert_eq!(summary.errors[0].operation, Operation::ReadDirectory);
+    assert_eq!(summary.totals.logical_bytes, 10);
+    assert_eq!(summary.totals.files, 2);
+    assert_eq!(summary.totals.directories, 1);
+}
+
+#[test]
+fn root_iterator_error_preserves_earlier_entries_and_stops_enumeration() {
+    let summary = scan_with(
+        &request(Path::new("root")),
+        |path| {
+            if path.file_name().unwrap() == "root" {
+                Ok(EntryKind::Directory)
+            } else {
+                Ok(EntryKind::File(4))
+            }
+        },
+        |_| {
+            Ok(vec![
+                Ok("before".into()),
+                Err(io::ErrorKind::Other.into()),
+                Ok("after".into()),
+            ]
+            .into_iter())
+        },
+    )
+    .unwrap();
+    assert_eq!(summary.error_count, 1);
+    assert_eq!(summary.errors[0].path, Path::new("root"));
+    assert_eq!(summary.totals.files, 1);
+    assert_eq!(summary.totals.logical_bytes, 4);
 }

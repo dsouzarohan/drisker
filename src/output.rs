@@ -106,15 +106,7 @@ pub fn exit_status(result: &Result<ScanSummary, ScanError>) -> u8 {
 }
 
 fn escaped(value: &str) -> String {
-    let mut escaped = String::new();
-    for c in value.chars() {
-        if c.is_control() {
-            escaped.extend(c.escape_default());
-        } else {
-            escaped.push(c);
-        }
-    }
-    escaped
+    value.chars().flat_map(char::escape_debug).collect()
 }
 
 fn write_diagnostic(writer: &mut impl Write, error: &ScanError) -> io::Result<()> {

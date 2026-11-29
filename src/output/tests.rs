@@ -191,3 +191,25 @@ fn output_and_flush_failures_propagate_in_both_modes() {
         }
     }
 }
+
+#[test]
+fn text_distinguishes_literal_backslashes_and_escapes_unicode_formatting() {
+    assert_ne!(escaped("a\\nb"), escaped("a\nb"));
+    assert_eq!(escaped("a\\nb"), "a\\\\nb");
+    assert_eq!(escaped("a\nb"), "a\\nb");
+    for character in ['\u{202e}', '\u{2066}', '\u{2069}', '\u{2028}', '\u{2029}'] {
+        let name = format!("a{character}b");
+        let result = Err(ScanError::io(
+            Path::new(&name),
+            Operation::ReadMetadata,
+            io::Error::other(name.clone()),
+        ));
+        let (_, stderr) = rendered(&result, false);
+        assert!(!stderr.contains(character));
+        assert!(stderr.contains(&format!("\\u{{{:x}}}", character as u32)));
+        let (stdout, _) = rendered(&result, true);
+        let value: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(value["fatal_error"]["path"]["display"], name);
+        assert_eq!(value["fatal_error"]["message"], name);
+    }
+}

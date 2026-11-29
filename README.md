@@ -35,6 +35,11 @@ the invocation's working directory; reported paths retain the supplied root.
 File roots and root links/reparse points are rejected. No administrator access
 is requested.
 
+Absolute roots work even if the current directory is unavailable. Relative-root
+lookup failures identify the working directory separately. Root classification
+removes redundant separators and `.` components, so `link/.` is rejected like
+`link`; the reported root retains its supplied spelling.
+
 The scanner counts regular-file names and sums their observed logical lengths.
 The root is excluded from directory counts. Hard links count once per name;
 sparse/compressed files contribute logical lengths. This does not measure
@@ -45,10 +50,13 @@ option. These are live observations, with no snapshot guarantee or protection
 against concurrent path replacement.
 
 Unreadable or disappearing entries produce partial results while reachable
-siblings continue. Directories through depth 256 are enumerated; deeper
-ordinary directories are counted but produce a depth-limit error. At most 100
+siblings continue. An iterator error ends that directory's enumeration, keeping
+earlier observations and resuming its parent. Directories through depth 256
+are enumerated; deeper ordinary directories are counted but produce a depth-limit error. At most 100
 error records are retained, with all errors counted and omissions reported.
 Counter overflow is fatal and returns no totals.
+OS/provider path-length limits can fail before depth 256; these produce partial
+results with the original OS error rather than a depth-limit diagnostic.
 
 | Exit | Meaning |
 | --- | --- |
@@ -64,6 +72,8 @@ flag when native names cannot be represented as Unicode. JSON integers preserve
 u64 values; consumers must avoid loss of precision above 2^53. Consumers must
 check both JSON validity and process exit status. The full schema, examples, and
 counting rules live in the [behavior contract](docs/disk-scan-contract.md).
+Text escapes literal backslashes and invisible formatting/separator characters
+as well as controls. JSON preserves the original strings with JSON escaping.
 
 ## Direction
 
@@ -105,7 +115,7 @@ cargo build --locked
 ```
 
 Local Apple Silicon checks pass with Rust/Cargo 1.99.1: formatting, Clippy
-with warnings denied, 24 unit tests, 9 binary integration tests, build, help,
+with warnings denied, 27 unit tests, 10 binary integration tests, build, help,
 version, and a JSON scan. Native Windows x86_64 and macOS ARM64
 [scanner CI](https://github.com/dsouzarohan/drisker/actions/runs/42418864283)
 passes formatting, Clippy, tests, and builds at `6158e1a`, including the native
@@ -119,9 +129,9 @@ output streams, JSON, and root rejection. Unix fixtures cover links/cycles and a
 socket; the Windows fixture creates a directory junction without elevation and
 checks reparse classification and root rejection. This does not validate every
 reparse tag, cloud provider, network filesystem, or mounted-volume scenario.
-No live hardware inventory or system-directory mutation is needed. The local
-sandbox blocks binding the temporary Unix socket; that test requires a normal
-unsandboxed test run, not administrator access.
+No live hardware inventory or system-directory mutation is needed. Restricted
+test environments may block binding the temporary Unix socket; normal user
+permissions are sufficient outside such restrictions.
 
 ### macOS and Windows workflow
 
