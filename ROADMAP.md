@@ -30,10 +30,12 @@ features remain planned (see PLAN.md for the next action).
 - **Progress:** The [first scanner contract](docs/disk-scan-contract.md) defines
   counting, partial results, live observations, traversal boundaries, output,
   and limits. Sequential traversal, checked aggregation, text/JSON output, and
-  controlled fixtures are implemented. Local Apple Silicon checks pass (24 unit
-  and 9 integration tests). Native Windows x86_64/macOS ARM64
-  [scanner CI](https://github.com/dsouzarohan/drisker/actions/runs/42418864283)
-  passes at `6158e1a`, including Windows junction metadata/skip/root checks.
+  controlled fixtures are implemented. Local Apple Silicon checks pass (27 unit
+  and 10 integration tests). Native Windows x86_64/macOS ARM64
+  [scanner CI](https://github.com/dsouzarohan/drisker/actions/runs/46271500086)
+  passes at `f3ecc49`, including Windows junction metadata/skip/root checks.
+  Review follow-up fixes cwd handling and text escaping, ends failed directory
+  iterators explicitly, and clarifies root normalization and path-length limits.
 - **Status:** Increment complete in PR #3; awaiting diff review and merge.
 - **Dependencies/questions:** Arbitrary reparse tags, cloud/network providers,
   mounted-volume fixtures, and concurrent replacement are not comprehensively

@@ -18,41 +18,37 @@ Driver discovery and maintenance remain unimplemented.
 ## Verification evidence
 
 - Local Apple Silicon / Rust 1.99.1: formatting, Clippy with warnings denied,
-  24 unit tests, 9 binary integration tests, build, help, version, and a JSON
+  27 unit tests, 10 binary integration tests, build, help, version, and a JSON
   scan of `src` pass with locked dependencies. The Unix socket fixture passes
   outside the local sandbox with normal user permissions; no elevation needed.
 - Native Windows x86_64 and macOS ARM64
-  [scanner CI](https://github.com/dsouzarohan/drisker/actions/runs/42418864283)
-  passes formatting, Clippy, tests, and builds at `6158e1a`. Windows verifies
+  [scanner CI](https://github.com/dsouzarohan/drisker/actions/runs/46271500086)
+  passes formatting, Clippy, tests, and builds at `f3ecc49`. Windows verifies
   junction reparse classification, skipped traversal, and root rejection.
 - Documentation links, JSON example syntax, and whitespace pass local checks.
 - Known limits: arbitrary reparse tags, cloud/network providers, real mounted
   volumes, and concurrent replacement are not comprehensively verified. Results
   are live observations, not snapshots or physical-containment guarantees.
 
-## Scanner review follow-up
+## Scanner review outcome
 
-- Findings 2, 3, and 6 addressed: only relative roots need cwd resolution;
-  cwd failures identify `.` with operation `resolve_working_directory`; text
-  uses debug-style escaping; the depth message uses its policy constant.
-- Finding 1 hardened: an iterator error ends that directory and resumes its
-  parent. The stated Windows endless-error scenario is not confirmed on Rust
-  1.99.1: installed std source clears the ReadDir handle after FindNextFileW
-  fails. A synthetic persistent-error fixture verifies our explicit policy.
-- Findings 4 and 5 clarified: `link/.` remains rejected after lexical
-  normalization, with Unix/Windows regression coverage. Full-path OS/provider
-  limits can fail before depth 256 and produce partial `io_error` results.
-- Local Rust 1.99.1 checks pass: formatting, Clippy, 27 unit tests, 10 binary
-  integration tests, and build. Includes a real deleted-cwd process fixture.
-  Hosted verification of the review follow-up is pending.
-- The temporary local review file remains untracked and unchanged.
+- Fixed cwd handling and text escaping; depth diagnostics use the policy
+  constant. Added deleted-cwd and formatting regressions.
+- Iterator errors now end the affected directory and resume its parent, with
+  persistent-error coverage. This is hardening: the claimed Windows endless
+  iterator error is not confirmed on Rust 1.99.1, whose std clears the handle
+  after FindNextFileW fails.
+- Documented and tested `link/.` rejection after lexical normalization.
+  Documented OS/provider full-path limits and partial `io_error` results before
+  depth 256. The contract and architecture describe the final behavior.
+- Local checks and native Windows/macOS CI above pass for this follow-up.
+  No open review blockers remain; the next action is the PR diff review.
 
 ## Next increment: select the first filesystem-accounting extension
 
 **Status:** Scope not selected; no next feature implementation started.
 
-1. [ ] Verify the review follow-up in native CI, then finish the PR #3 diff
-   review before merge.
+1. [ ] Finish the PR #3 diff review before merge.
 2. [ ] Select one concrete requirement from roadmap milestone 3, such as
    allocated-size reporting or identity-based hard-link accounting. Define its
    behavior and native Windows fixture requirements before adding APIs.

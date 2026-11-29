@@ -117,8 +117,8 @@ cargo build --locked
 Local Apple Silicon checks pass with Rust/Cargo 1.99.1: formatting, Clippy
 with warnings denied, 27 unit tests, 10 binary integration tests, build, help,
 version, and a JSON scan. Native Windows x86_64 and macOS ARM64
-[scanner CI](https://github.com/dsouzarohan/drisker/actions/runs/42418864283)
-passes formatting, Clippy, tests, and builds at `6158e1a`, including the native
+[scanner CI](https://github.com/dsouzarohan/drisker/actions/runs/46271500086)
+passes formatting, Clippy, tests, and builds at `f3ecc49`, including the native
 Windows junction fixture. Platform-gated tests make test counts differ by OS.
 `Cargo.lock` is committed and CI uses `--locked` to prevent unintended dependency
 changes.
