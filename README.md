@@ -87,6 +87,14 @@ LLMs, crawlers, or speculative device matching.
 See [ROADMAP.md](ROADMAP.md) for milestones and [PLAN.md](PLAN.md) for the next
 small increment.
 
+## Resuming on another machine
+
+In a clean checkout, run `git switch main` and `git pull --ff-only origin main`.
+A fresh clone of `main` is already current. Read [AGENTS.md](AGENTS.md) and
+[PLAN.md](PLAN.md) for the workflow, last verified result and next experiment.
+The steps below check the toolchain. Try `cargo run --locked -- disk scan ./src`
+to exercise the scanner without adding anything to PATH.
+
 ## Development
 
 Install the current stable Rust toolchain using [rustup](https://rustup.rs/),

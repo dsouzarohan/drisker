@@ -2,8 +2,8 @@
 
 This is a revisable feature backlog, not a release schedule. Milestones
 distinguish completed capabilities from intended outcomes. The CLI
-foundation is merged; the first scanner is implemented and verified in
-[PR #3](https://github.com/dsouzarohan/drisker/pull/3), awaiting merge. Later
+foundation is merged; the first scanner merged in
+[PR #3](https://github.com/dsouzarohan/drisker/pull/3) at `d051970`. Later
 features remain planned (see PLAN.md for the next action).
 
 ## 1. Repository foundation and developer experience
@@ -36,7 +36,7 @@ features remain planned (see PLAN.md for the next action).
   passes at `f3ecc49`, including Windows junction metadata/skip/root checks.
   Review follow-up fixes cwd handling and text escaping, ends failed directory
   iterators explicitly, and clarifies root normalization and path-length limits.
-- **Status:** Increment complete in PR #3; awaiting diff review and merge.
+- **Status:** Complete. PR #3 merged on 2026-11-29.
 - **Dependencies/questions:** Arbitrary reparse tags, cloud/network providers,
   mounted-volume fixtures, and concurrent replacement are not comprehensively
   verified. These limitations remain explicit. Benchmark before parallelism.
@@ -72,6 +72,8 @@ features remain planned (see PLAN.md for the next action).
 
 ## 6. Windows hardware and driver inventory
 
+- **Status:** Active research ahead of milestone 3. See [PLAN.md](PLAN.md)
+  for the proposed native experiment. No inventory command exists yet.
 - **Goal:** Describe installed devices and their drivers.
 - **Capabilities:** Device enumeration, hardware/compatible IDs, provider,
   version, date, and INF metadata through supported Windows APIs.
