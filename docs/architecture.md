@@ -106,7 +106,8 @@ has a junction fixture that verifies reparse classification, skipped traversal,
 and root rejection, without requiring symlink privileges or administrator access.
 Synthetic tests run on both platforms. CI runs formatting, Clippy with warnings
 denied, tests, and builds on stable Rust with native Windows x86_64 and macOS
-ARM64 runners. See PLAN.md for the actual validation evidence.
+ARM64 runners. See the [scanner milestone](../ROADMAP.md#2-basic-read-only-disk-scanning)
+for validation evidence.
 
 A junction fixture is not exhaustive validation of reparse tags, cloud files,
 network providers, mounted volumes, or concurrent path replacement. Live reads

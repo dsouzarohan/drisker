@@ -1,59 +1,53 @@
 # Immediate plan
 
-## State at handoff
+## Windows driver inventory research
 
-The first read-only disk scanner increment is complete in
-[PR #3](https://github.com/dsouzarohan/drisker/pull/3), awaiting review and merge.
-The MIT-licensed foundation remains merged on main at `3ed1da4` (PR #2).
-Check Git and PR state before resuming; the scanner is on
-`feat/read-only-disk-scan`, not yet on main. Version remains `0.1.0`.
+[Milestone 6](ROADMAP.md#6-windows-hardware-and-driver-inventory) is the current
+focus. Filesystem accounting stays in milestone 3. No driver command exists yet.
 
-`drisker disk scan <path> [--json]` reports observed logical bytes and counts,
-with explicit skip policy, partial results, checked counters, and bounded
-traversal/diagnostics. Domain results and rendering are separate. See the
-[contract](docs/disk-scan-contract.md), [architecture](docs/architecture.md), and
-[completed milestone](ROADMAP.md#2-basic-read-only-disk-scanning) for details.
-Driver discovery and maintenance remain unimplemented.
+- [x] Confirm [scanner PR #3](https://github.com/dsouzarohan/drisker/pull/3)
+  merged at `d051970`. Fetched origin/main matches the scanner branch tree.
+  [Milestone 2](ROADMAP.md#2-basic-read-only-disk-scanning) retains CI evidence.
+- [x] Compare [Driver Booster's offline workflow](https://www.iobit.com/en/knowledge-offline-driver-updater-instructions-293.php)
+  with [Windows driver selection](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/how-windows-selects-a-driver-for-a-device).
+  Inventory can stand alone. A newer version alone cannot establish suitability.
+- [ ] Confirm the scope of the one-device experiment below. If Windows is
+  unavailable, draft a synthetic record with missing fields and list the
+  assumptions to check later. Leave native verification open.
+- [ ] Compare one present device with Device Manager on Windows. Record which
+  properties are available and how missing values and errors appear. Keep
+  machine identifiers local. Use synthetic records for automated tests.
+- [ ] Use the results to define text/JSON behavior and choose the Rust
+  integration before implementing the command.
 
-## Verification evidence
+## Proposed experiment
 
-- Local Apple Silicon / Rust 1.99.1: formatting, Clippy with warnings denied,
-  27 unit tests, 10 binary integration tests, build, help, version, and a JSON
-  scan of `src` pass with locked dependencies. The Unix socket fixture passes
-  outside the local sandbox with normal user permissions; no elevation needed.
-- Native Windows x86_64 and macOS ARM64
-  [scanner CI](https://github.com/dsouzarohan/drisker/actions/runs/46271500086)
-  passes formatting, Clippy, tests, and builds at `f3ecc49`. Windows verifies
-  junction reparse classification, skipped traversal, and root rejection.
-- Documentation links, JSON example syntax, and whitespace pass local checks.
-- Known limits: arbitrary reparse tags, cloud/network providers, real mounted
-  volumes, and concurrent replacement are not comprehensively verified. Results
-  are live observations, not snapshots or physical-containment guarantees.
+Use [Get-PnpDevice -PresentOnly](https://learn.microsoft.com/en-us/powershell/module/pnpdevice/get-pnpdevice?view=windowsserver2025-ps)
+and [Get-PnpDeviceProperty](https://learn.microsoft.com/en-us/powershell/module/pnpdevice/get-pnpdeviceproperty?view=windowsserver2025-ps)
+as a local reference. For one instance, inspect name, class, hardware and
+compatible IDs, provider, version, date, INF and the
+[ID Windows matched](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-matchingdeviceid).
+Distinguish an unavailable property from a device with no installed driver.
 
-## Scanner review outcome
+Start in a non-elevated Windows PowerShell session. Pick a device you can
+identify in Device Manager and paste its instance ID at the prompt.
 
-- Fixed cwd handling and text escaping; depth diagnostics use the policy
-  constant. Added deleted-cwd and formatting regressions.
-- Iterator errors now end the affected directory and resume its parent, with
-  persistent-error coverage. This is hardening: the claimed Windows endless
-  iterator error is not confirmed on Rust 1.99.1, whose std clears the handle
-  after FindNextFileW fails.
-- Documented and tested `link/.` rejection after lexical normalization.
-  Documented OS/provider full-path limits and partial `io_error` results before
-  depth 256. The contract and architecture describe the final behavior.
-- Local checks and native Windows/macOS CI above pass for this follow-up.
-  No open review blockers remain; the next action is the PR diff review.
+```powershell
+Get-PnpDevice -PresentOnly | Format-List Class, FriendlyName, Status, InstanceId
+$instance = Read-Host 'Device instance ID'
+Get-PnpDeviceProperty -InstanceId $instance | Format-List KeyName, Type, Data
+```
 
-## Next increment: select the first filesystem-accounting extension
+Record the Windows version, access level, and which fields agreed, differed,
+were absent or returned errors. Keep raw output local. A device instance ID
+selects the device to query. Compare the matched ID with its hardware and
+compatible IDs to understand which identifier Windows used for the driver.
 
-**Status:** Scope not selected; no next feature implementation started.
+## Open design choices
 
-1. [ ] Finish the PR #3 diff review before merge.
-2. [ ] Select one concrete requirement from roadmap milestone 3, such as
-   allocated-size reporting or identity-based hard-link accounting. Define its
-   behavior and native Windows fixture requirements before adding APIs.
-3. [ ] Replace this selection plan with small implementation/verification tasks
-   for the chosen requirement.
-
-AGENTS.md holds standing workflow instructions. This is the only execution plan;
-ROADMAP.md retains milestone outcomes and later features.
+`drisker driver list` with optional `--json` is a proposed interface. Decide
+how to represent missing fields and partial failures before coding. Compare
+SetupAPI and Configuration Manager for native enumeration and property reads.
+PowerShell is a reference for the experiment. Assess safe bindings before revisiting the
+crate's unsafe-code ban. Keep update searches, downloads and installation
+out of this increment. No Windows inventory has been run.
